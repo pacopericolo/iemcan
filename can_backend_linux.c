@@ -31,10 +31,16 @@ struct _can_backend {
 static void linux_can_poll_callback(t_can_backend *b, int fd) {
     if (!b || !b->msgout || fd < 0) return;
 
+    /* Alle anstehenden Frames lesen, nicht nur einen pro Aufruf.
+       Pd ruft diesen Callback nur einmal pro Scheduler-Durchlauf auf; bei mehr Frames
+       pro Durchlauf als gelesen werden, wuerde sich sonst ein Rueckstau (= Latenz) aufbauen.
+       MSG_DONTWAIT: kehrt sofort zurueck, sobald der Socket leer ist. */
+    for (int n = 0; n < 128; n++) {
     struct can_frame frame;
-    ssize_t nbytes = read(fd, &frame, sizeof(struct can_frame));
+    ssize_t nbytes = recv(fd, &frame, sizeof(struct can_frame), MSG_DONTWAIT);
 
-    if (nbytes == sizeof(struct can_frame)) {
+    if (nbytes != sizeof(struct can_frame)) break;
+    {
         unsigned int can_id = frame.can_id & CAN_EFF_MASK;
 
         char idbuf[32];
@@ -48,6 +54,7 @@ static void linux_can_poll_callback(t_can_backend *b, int fd) {
         }
 
         outlet_anything(b->msgout, s_id, dlc, argv);
+    }
     }
 }
 
